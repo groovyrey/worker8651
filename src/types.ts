@@ -5,6 +5,7 @@ export interface Env {
   GREETING?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
+  COMMUNITY_KEY?: string;
 }
 
 // A handler returns a Response if it handled the request, or null to fall

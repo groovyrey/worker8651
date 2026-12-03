@@ -29,6 +29,7 @@ import { messagesRoute } from './routes/messages';
 import { commentsRoute } from './routes/comments';
 import { adminRoute } from './routes/admin';
 import { geminiRoute } from './routes/gemini';
+import { communityRoute } from './routes/community';
 
 const routes: Route[] = [
   rootRoute,
@@ -39,6 +40,7 @@ const routes: Route[] = [
   commentsRoute,
   adminRoute,
   geminiRoute,
+  communityRoute,
 ];
 
 async function dispatch(request: Request, env: Env): Promise<Response> {

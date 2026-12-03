@@ -16,6 +16,9 @@ A Cloudflare Workers API written in **Python** (`python_workers` / Pyodide) — 
 | GET    | `/api/groovyrey/comments`  | List comments (`?limit=50`, max 100)     |
 | POST   | `/api/groovyrey/comments`  | Create comment — honeypot + 10/min/IP    |
 | DELETE | `/api/groovyrey/comments`  | Admin: delete one `?id=3` or all         |
+| GET    | `/api/community/posts`     | Portal community feed (`?limit`, `?before`) |
+| POST   | `/api/community/posts`     | Create a portal-authored post            |
+| DELETE | `/api/community/posts`     | Delete one `?id=3` (`?author=` for own)  |
 
 DELETE routes require `X-Admin-Key: <ADMIN_KEY>` (or `?key=`).
 
@@ -50,4 +53,5 @@ Live at `https://cfworker.<your-subdomain>.workers.dev`
 ```bash
 npx wrangler secret put ADMIN_KEY   # enables DELETE routes
 npx wrangler secret put GREETING    # optional custom greeting
+npx wrangler secret put COMMUNITY_KEY # shared key used by the portal API
 ```

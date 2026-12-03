@@ -9,6 +9,11 @@ export const RATE_LIMITS: Record<string, [number, number]> = {
   'comments:POST': [3, 60],       // 3 comments per minute
   'admin:GET': [30, 60],          // 30 admin reads per minute
   'gemini:POST': [10, 60],        // 10 Gemini calls per minute
+  'community:GET': [60, 60],      // 60 community reads per minute
+  'community:POST': [5, 60],      // 5 community posts per minute
+  'community:DELETE': [10, 60],   // 10 community deletes per minute
+  'community:REACT': [60, 60],    // 60 community reactions per minute
+  'community:COMMENT': [10, 60],  // 10 community comments per minute
   'default:GET': [60, 60],        // 60 GET requests per minute
   'default:POST': [20, 60],       // 20 POST requests per minute
 };
