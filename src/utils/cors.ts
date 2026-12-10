@@ -1,8 +1,8 @@
-import { ALLOWED_ORIGIN, LOCAL_ORIGIN, PRIVATE_ORIGIN, CORS_METHODS, CORS_HEADERS } from '../constants';
+import { ALLOWED_ORIGINS, LOCAL_ORIGIN, PRIVATE_ORIGIN, CORS_METHODS, CORS_HEADERS } from '../constants';
 
 export function isAllowedOrigin(origin: string | null): boolean {
   if (!origin || origin === 'null') return true;
-  return origin === ALLOWED_ORIGIN || LOCAL_ORIGIN.test(origin) || PRIVATE_ORIGIN.test(origin);
+  return ALLOWED_ORIGINS.includes(origin) || LOCAL_ORIGIN.test(origin) || PRIVATE_ORIGIN.test(origin);
 }
 
 export function corsHeaders(origin: string | null): Record<string, string> {

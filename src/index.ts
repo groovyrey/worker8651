@@ -30,6 +30,11 @@ import { commentsRoute } from './routes/comments';
 import { adminRoute } from './routes/admin';
 import { geminiRoute } from './routes/gemini';
 import { communityRoute } from './routes/community';
+import { pdfRoute } from './routes/pdf';
+import { pdfQueueRoute } from './routes/pdfQueue';
+import { pdfUploadRoute } from './routes/pdfUpload';
+import { quizRoute } from './routes/quiz';
+import { evaluateExplanationRoute } from './routes/evaluateExplanation';
 
 const routes: Route[] = [
   rootRoute,
@@ -41,6 +46,11 @@ const routes: Route[] = [
   adminRoute,
   geminiRoute,
   communityRoute,
+  pdfRoute,
+  pdfQueueRoute,
+  pdfUploadRoute,
+  quizRoute,
+  evaluateExplanationRoute,
 ];
 
 async function dispatch(request: Request, env: Env): Promise<Response> {
