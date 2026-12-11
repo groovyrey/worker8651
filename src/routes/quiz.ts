@@ -21,15 +21,17 @@ const MAX_QUESTIONS = 20;
 const DEFAULT_QUESTIONS = 10;
 const MAX_ATTEMPTS = 3;
 
-type QuestionType = 'multiple-choice' | 'true-false' | 'situational' | 'multiple-selection' | 'explanation';
+type QuestionType = 'multiple-choice' | 'true-false' | 'situational' | 'multiple-selection' | 'identification' | 'enumeration' | 'explanation';
 
-const QUESTION_TYPES: QuestionType[] = ['multiple-choice', 'true-false', 'situational', 'multiple-selection', 'explanation'];
+const QUESTION_TYPES: QuestionType[] = ['multiple-choice', 'true-false', 'situational', 'multiple-selection', 'identification', 'enumeration', 'explanation'];
 
 const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   'multiple-choice': 'multiple-choice',
   'true-false': 'true-false',
   situational: 'situational',
   'multiple-selection': 'multiple-selection (select all that apply)',
+  identification: 'identification (short answer)',
+  enumeration: 'enumeration (list every requested item)',
   explanation: 'explanation',
 };
 
@@ -68,7 +70,27 @@ interface ExplanationQuestion {
   page?: number;
 }
 
-type QuizQuestion = SingleAnswerQuestion | SituationalQuestion | MultipleSelectionQuestion | ExplanationQuestion;
+interface IdentificationQuestion {
+  type: 'identification';
+  question: string;
+  expectedAnswer: string;
+  page?: number;
+}
+
+interface EnumerationQuestion {
+  type: 'enumeration';
+  question: string;
+  expectedAnswer: string;
+  page?: number;
+}
+
+type QuizQuestion =
+  | SingleAnswerQuestion
+  | SituationalQuestion
+  | MultipleSelectionQuestion
+  | ExplanationQuestion
+  | IdentificationQuestion
+  | EnumerationQuestion;
 
 function normalizeQuestionType(value: unknown): QuestionType | null {
   if (typeof value !== 'string') return null;
@@ -82,7 +104,6 @@ function normalizeQuestionType(value: unknown): QuestionType | null {
     'true-or-false': 'true-false',
     truefalse: 'true-false',
     explanation: 'explanation',
-    'short-answer': 'explanation',
     'free-response': 'explanation',
     'open-ended': 'explanation',
     situational: 'situational',
@@ -94,6 +115,13 @@ function normalizeQuestionType(value: unknown): QuestionType | null {
     'multi-select': 'multiple-selection',
     'multiple-response': 'multiple-selection',
     'multiple-answers': 'multiple-selection',
+    identification: 'identification',
+    identify: 'identification',
+    'short-answer': 'identification',
+    enumeration: 'enumeration',
+    enumerate: 'enumeration',
+    listing: 'enumeration',
+    'list-all': 'enumeration',
   };
   return aliases[key] ?? null;
 }
@@ -209,8 +237,17 @@ function inferQuestionType(entry: Record<string, unknown>, options: string[]): Q
     return 'multiple-selection';
   }
 
-  if (options.length === 0 && firstText(entry.expectedAnswer, entry.referenceAnswer, entry.keyPoints, entry.answer)) {
-    return 'explanation';
+  if (options.length === 0) {
+    if (
+      Array.isArray(entry.items) ||
+      (Array.isArray(entry.answer) && entry.answer.some((value) => typeof value === 'string'))
+    ) {
+      return 'enumeration';
+    }
+    if (firstText(entry.term, entry.identified)) return 'identification';
+    if (firstText(entry.expectedAnswer, entry.referenceAnswer, entry.keyPoints, entry.answer)) {
+      return 'explanation';
+    }
   }
 
   return options.length >= 2 ? 'multiple-choice' : null;
@@ -293,8 +330,15 @@ function parseQuestions(
     const rationale = firstText(entry.rationale, entry.why, entry.reasoning);
     const page = pageReference(entry.page ?? entry.sourcePage ?? entry.pageNumber, pageCount);
 
-    if (type === 'explanation') {
-      const expectedAnswer = firstText(entry.expectedAnswer, entry.referenceAnswer, entry.answer, entry.keyPoints, entry.expected);
+    if (type === 'explanation' || type === 'identification' || type === 'enumeration') {
+      const expectedAnswer = firstText(
+        entry.expectedAnswer,
+        entry.referenceAnswer,
+        entry.answer,
+        entry.keyPoints,
+        entry.expected,
+        entry.items
+      );
       if (!expectedAnswer) continue;
       valid.push({ type, question, expectedAnswer, ...(page ? { page } : {}) });
     } else if (type === 'true-false') {
@@ -369,7 +413,13 @@ function shuffle<T>(items: T[]): T[] {
 
 function randomizeQuestions(questions: QuizQuestion[]): QuizQuestion[] {
   return shuffle(questions).map((question) => {
-    if (question.type === 'explanation' || question.type === 'true-false') return question;
+    if (
+      question.type === 'explanation' ||
+      question.type === 'identification' ||
+      question.type === 'enumeration' ||
+      question.type === 'true-false'
+    )
+      return question;
     const order = shuffle(question.options.map((_, index) => index));
     const options = order.map((index) => question.options[index]);
     if (question.type === 'multiple-selection') {
@@ -510,6 +560,12 @@ export const quizRoute: Route = async (request, env) => {
   if (selectedTypes.includes('multiple-selection')) {
     shapeExamples.push('{"type":"multiple-selection","question":"Which of the following are correct? Select all that apply.","options":["...","...","...","...","..."],"answers":[0,2],"rationale":"...","page":1}');
   }
+  if (selectedTypes.includes('identification')) {
+    shapeExamples.push('{"type":"identification","question":"Identify the term described: ...","expectedAnswer":"...","page":1}');
+  }
+  if (selectedTypes.includes('enumeration')) {
+    shapeExamples.push('{"type":"enumeration","question":"List all ... mentioned in the text.","expectedAnswer":"first item; second item; third item","page":1}');
+  }
   if (selectedTypes.includes('explanation')) {
     shapeExamples.push('{"type":"explanation","question":"...","expectedAnswer":"...","page":1}');
   }
@@ -548,6 +604,8 @@ export const quizRoute: Route = async (request, env) => {
     '- Situational questions present a realistic scenario from the text and ask for the best action, with 4 action options and exactly one best answer.',
     '- Multiple-selection questions ask to select all that apply, have 5 options, and at least two correct answers listed in the answers array.',
     '- Explanation questions ask the student to explain something in their own words, and expectedAnswer is the concise correct answer or key points.',
+    '- Identification questions describe a term, person, or concept and expect a single short term as expectedAnswer.',
+    '- Enumeration questions ask the student to list items, and expectedAnswer must contain every required item separated by semicolons.',
     ...(instructions
       ? [
           '',
