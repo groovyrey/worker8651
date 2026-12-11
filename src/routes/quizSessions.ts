@@ -1,49 +1,12 @@
 import type { Route } from '../types';
 import { error, json } from '../utils/http';
 import { checkRateLimit } from '../middleware/rate-limit';
+import { verifyToolsUser } from '../utils/toolsAuth';
 
 const BASE_PATH = '/api/tools/quiz/sessions';
-const MAX_SKEW_MS = 5 * 60 * 1000;
 const MAX_HISTORY = 20;
 const MAX_QUESTIONS = 100;
 const MAX_TYPES = 10;
-
-function hex(bytes: ArrayBuffer): string {
-  return [...new Uint8Array(bytes)]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-async function verifyUser(request: Request, secret: string): Promise<string | null> {
-  const userId = request.headers.get('X-Tools-User') ?? '';
-  const timestamp = Number(request.headers.get('X-Tools-Timestamp') ?? '');
-  const signature = request.headers.get('X-Tools-Signature') ?? '';
-
-  if (!userId || !Number.isFinite(timestamp) || !signature) return null;
-  if (Math.abs(Date.now() - timestamp) > MAX_SKEW_MS) return null;
-
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const mac = await crypto.subtle.sign(
-    'HMAC',
-    key,
-    encoder.encode(`${userId}.${timestamp}`)
-  );
-  const expected = hex(mac);
-
-  if (expected.length !== signature.length) return null;
-  let diff = 0;
-  for (let index = 0; index < expected.length; index++) {
-    diff |= expected.charCodeAt(index) ^ signature.charCodeAt(index);
-  }
-  return diff === 0 ? userId : null;
-}
 
 function count(value: unknown, max: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return 0;
@@ -91,7 +54,7 @@ export const quizSessionsRoute: Route = async (request, env) => {
     return error('Stats storage is not configured', 503);
   }
 
-  const userId = await verifyUser(request, env.TOOLS_API_SECRET);
+  const userId = await verifyToolsUser(request, env.TOOLS_API_SECRET);
   if (!userId) {
     return error('Unauthorized', 401);
   }
