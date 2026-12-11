@@ -15,6 +15,7 @@ const MODEL_INPUT_LIMITS: Record<string, number> = {
 };
 const MIN_TEXT = 200;
 const MAX_TEXT = 30000;
+const MAX_PAGES = 200;
 const MIN_QUESTIONS = 1;
 const MAX_QUESTIONS = 20;
 const DEFAULT_QUESTIONS = 10;
@@ -38,6 +39,7 @@ interface SingleAnswerQuestion {
   options: string[];
   answer: number;
   rationale?: string;
+  page?: number;
 }
 
 interface SituationalQuestion {
@@ -47,6 +49,7 @@ interface SituationalQuestion {
   options: string[];
   answer: number;
   rationale?: string;
+  page?: number;
 }
 
 interface MultipleSelectionQuestion {
@@ -55,12 +58,14 @@ interface MultipleSelectionQuestion {
   options: string[];
   answers: number[];
   rationale?: string;
+  page?: number;
 }
 
 interface ExplanationQuestion {
   type: 'explanation';
   question: string;
   expectedAnswer: string;
+  page?: number;
 }
 
 type QuizQuestion = SingleAnswerQuestion | SituationalQuestion | MultipleSelectionQuestion | ExplanationQuestion;
@@ -255,7 +260,21 @@ function salvageQuestionObjects(raw: string): unknown[] {
   return items;
 }
 
-function parseQuestions(raw: string, wanted: number, selectedTypes: QuestionType[]): QuizQuestion[] {
+function pageReference(value: unknown, pageCount: number): number | undefined {
+  const parsed =
+    typeof value === 'string'
+      ? Number.parseInt(value.match(/\d+/)?.[0] ?? '', 10)
+      : value;
+  if (typeof parsed !== 'number' || !Number.isInteger(parsed)) return undefined;
+  return parsed >= 1 && parsed <= pageCount ? parsed : undefined;
+}
+
+function parseQuestions(
+  raw: string,
+  wanted: number,
+  selectedTypes: QuestionType[],
+  pageCount: number
+): QuizQuestion[] {
   const parsed = parseJsonObject(raw);
   const candidate = parsed as { questions?: unknown } | unknown[] | null;
   const parsedList = Array.isArray(candidate) ? candidate : candidate?.questions;
@@ -272,15 +291,23 @@ function parseQuestions(raw: string, wanted: number, selectedTypes: QuestionType
     if (!type || !selectedTypes.includes(type)) continue;
     if (!question && type !== 'situational') continue;
     const rationale = firstText(entry.rationale, entry.why, entry.reasoning);
+    const page = pageReference(entry.page ?? entry.sourcePage ?? entry.pageNumber, pageCount);
 
     if (type === 'explanation') {
       const expectedAnswer = firstText(entry.expectedAnswer, entry.referenceAnswer, entry.answer, entry.keyPoints, entry.expected);
       if (!expectedAnswer) continue;
-      valid.push({ type, question, expectedAnswer });
+      valid.push({ type, question, expectedAnswer, ...(page ? { page } : {}) });
     } else if (type === 'true-false') {
       const answer = parseTrueFalseAnswer(entry, options);
       if (answer < 0) continue;
-      valid.push({ type, question, options: ['True', 'False'], answer, ...(rationale ? { rationale } : {}) });
+      valid.push({
+        type,
+        question,
+        options: ['True', 'False'],
+        answer,
+        ...(rationale ? { rationale } : {}),
+        ...(page ? { page } : {}),
+      });
     } else if (type === 'situational') {
       const scenario = firstText(entry.scenario, entry.situation, entry.context);
       const answer = normalizeAnswer(entry.answer ?? entry.correct, options.length);
@@ -292,15 +319,30 @@ function parseQuestions(raw: string, wanted: number, selectedTypes: QuestionType
         options,
         answer,
         ...(rationale ? { rationale } : {}),
+        ...(page ? { page } : {}),
       });
     } else if (type === 'multiple-selection') {
       const answers = parseMultipleAnswers(entry, options);
       if (!question || options.length < 2 || answers.length < 1) continue;
-      valid.push({ type, question, options, answers, ...(rationale ? { rationale } : {}) });
+      valid.push({
+        type,
+        question,
+        options,
+        answers,
+        ...(rationale ? { rationale } : {}),
+        ...(page ? { page } : {}),
+      });
     } else {
       const answer = normalizeAnswer(entry.answer ?? entry.correct, options.length);
       if (options.length < 2 || answer < 0) continue;
-      valid.push({ type, question, options, answer, ...(rationale ? { rationale } : {}) });
+      valid.push({
+        type,
+        question,
+        options,
+        answer,
+        ...(rationale ? { rationale } : {}),
+        ...(page ? { page } : {}),
+      });
     }
 
     if (valid.length === wanted) break;
@@ -373,7 +415,30 @@ export const quizRoute: Route = async (request, env) => {
   if (text.length < MIN_TEXT) {
     return error(`Field 'text' must be at least ${MIN_TEXT} characters`, 400);
   }
-  const document = text.slice(0, MAX_TEXT);
+
+  const rawPages = payload.pages;
+  const pageTexts = Array.isArray(rawPages)
+    ? rawPages
+        .slice(0, MAX_PAGES)
+        .map((entry) => (typeof entry === 'string' ? entry.trim() : ''))
+    : [];
+  const hasPages = pageTexts.some((entry) => entry.length > 0);
+  const pageCount = hasPages ? pageTexts.length : 0;
+
+  let document: string;
+  if (hasPages) {
+    const blocks: string[] = [];
+    let length = 0;
+    for (let index = 0; index < pageTexts.length; index++) {
+      const block = `[Page ${index + 1}]\n${pageTexts[index]}`;
+      if (length + block.length > MAX_TEXT) break;
+      blocks.push(block);
+      length += block.length + 2;
+    }
+    document = blocks.join('\n\n');
+  } else {
+    document = text.slice(0, MAX_TEXT);
+  }
 
   const rawCount = payload.count;
   if (
@@ -434,19 +499,19 @@ export const quizRoute: Route = async (request, env) => {
 
   const shapeExamples: string[] = [];
   if (selectedTypes.includes('multiple-choice')) {
-    shapeExamples.push('{"type":"multiple-choice","question":"...","options":["...","...","...","..."],"answer":0,"rationale":"..."}');
+    shapeExamples.push('{"type":"multiple-choice","question":"...","options":["...","...","...","..."],"answer":0,"rationale":"...","page":1}');
   }
   if (selectedTypes.includes('true-false')) {
-    shapeExamples.push('{"type":"true-false","question":"...","answer":true}');
+    shapeExamples.push('{"type":"true-false","question":"...","answer":true,"rationale":"...","page":1}');
   }
   if (selectedTypes.includes('situational')) {
-    shapeExamples.push('{"type":"situational","scenario":"...","question":"What is the best action?","options":["...","...","...","..."],"answer":0}');
+    shapeExamples.push('{"type":"situational","scenario":"...","question":"What is the best action?","options":["...","...","...","..."],"answer":0,"rationale":"...","page":1}');
   }
   if (selectedTypes.includes('multiple-selection')) {
-    shapeExamples.push('{"type":"multiple-selection","question":"Which of the following are correct? Select all that apply.","options":["...","...","...","...","..."],"answers":[0,2]}');
+    shapeExamples.push('{"type":"multiple-selection","question":"Which of the following are correct? Select all that apply.","options":["...","...","...","...","..."],"answers":[0,2],"rationale":"...","page":1}');
   }
   if (selectedTypes.includes('explanation')) {
-    shapeExamples.push('{"type":"explanation","question":"...","expectedAnswer":"..."}');
+    shapeExamples.push('{"type":"explanation","question":"...","expectedAnswer":"...","page":1}');
   }
 
   const prompt = [
@@ -460,6 +525,12 @@ export const quizRoute: Route = async (request, env) => {
     '- Never repeat the same fact in two questions.',
     '- Keep options and expected answers short.',
     '- Include a short "rationale" (one sentence) on every question explaining why the correct answer is right.',
+    hasPages
+      ? '- The document is split into numbered pages, each starting with a "[Page N]" marker.'
+      : '',
+    hasPages
+      ? '- Set "page" on every question to the page number where the answer is found, using the marker number.'
+      : '',
     `- Target difficulty: ${difficulty}.`,
     difficulty === 'mixed'
       ? '- Mix the difficulties: some easy, some medium, and some hard questions across the set.'
@@ -533,7 +604,7 @@ export const quizRoute: Route = async (request, env) => {
             : `${prompt}\n\nYour previous reply could not be parsed. Reply with the JSON object only, no prose and no code fences.`
         );
         const raw = result.response.text();
-        questions = parseQuestions(raw, questionCount, selectedTypes);
+        questions = parseQuestions(raw, questionCount, selectedTypes, pageCount);
         if (questions.length > 0) {
           usedModel = candidate;
         } else {
