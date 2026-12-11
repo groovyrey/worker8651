@@ -13,6 +13,8 @@ export interface Env {
   OPENROUTER_VISION_MODEL?: string;
   PDF_UPLOAD_SECRET?: string;
   COMMUNITY_KEY?: string;
+  ABLY_API_KEY?: string;
+  TOOLS_API_SECRET?: string;
 }
 
 // A handler returns a Response if it handled the request, or null to fall

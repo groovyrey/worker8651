@@ -6,6 +6,13 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 
 const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 const DEFAULT_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+const MAX_INSTRUCTIONS = 500;
+const OUTPUT_TOKENS_PER_QUESTION = 250;
+const DEFAULT_INPUT_LIMIT = 200_000;
+const MODEL_INPUT_LIMITS: Record<string, number> = {
+  'gemini-3.1-flash-lite': 1_048_576,
+  'gemini-3.5-flash-lite': 1_048_576,
+};
 const MIN_TEXT = 200;
 const MAX_TEXT = 30000;
 const MIN_QUESTIONS = 1;
@@ -407,6 +414,10 @@ export const quizRoute: Route = async (request, env) => {
     typeof rawDifficulty === 'string' ? rawDifficulty.toLowerCase() : 'medium';
   const allowOutsideContent = payload.allowOutsideContent === true;
   const highlightKeywords = payload.highlightKeywords === true;
+  const instructions =
+    typeof payload.instructions === 'string'
+      ? payload.instructions.trim().slice(0, MAX_INSTRUCTIONS)
+      : '';
 
   const distribution = distributeQuestions(questionCount, selectedTypes);
   const modelName = env.GEMINI_QUIZ_MODEL || DEFAULT_MODEL;
@@ -466,6 +477,13 @@ export const quizRoute: Route = async (request, env) => {
     '- Situational questions present a realistic scenario from the text and ask for the best action, with 4 action options and exactly one best answer.',
     '- Multiple-selection questions ask to select all that apply, have 5 options, and at least two correct answers listed in the answers array.',
     '- Explanation questions ask the student to explain something in their own words, and expectedAnswer is the concise correct answer or key points.',
+    ...(instructions
+      ? [
+          '',
+          `Additional request from the student: ${instructions}`,
+          'Follow the additional request when it does not conflict with the rules above.',
+        ]
+      : []),
     '',
     'Respond with JSON only, in this shape:',
     '{"questions":[' + shapeExamples.join(',') + ']}',
@@ -481,7 +499,20 @@ export const quizRoute: Route = async (request, env) => {
   const fallbackModel = env.GEMINI_QUIZ_FALLBACK_MODEL || DEFAULT_FALLBACK_MODEL;
   const modelsToTry = [...new Set([modelName, fallbackModel])];
 
-  for (const candidate of modelsToTry) {
+  const estimatedInputTokens = Math.ceil(prompt.length / 4);
+  const reservedOutputTokens = questionCount * OUTPUT_TOKENS_PER_QUESTION;
+  const eligibleModels = modelsToTry.filter((candidate) => {
+    const limit = MODEL_INPUT_LIMITS[candidate] ?? DEFAULT_INPUT_LIMIT;
+    return estimatedInputTokens + reservedOutputTokens <= limit;
+  });
+  if (eligibleModels.length === 0) {
+    return error(
+      `This request needs about ${estimatedInputTokens + reservedOutputTokens} tokens, which exceeds the limit of every available model. Shorten the document or lower the question count.`,
+      400
+    );
+  }
+
+  for (const candidate of eligibleModels) {
     if (questions.length > 0) break;
 
     for (let attempt = 0; attempt < 2 && questions.length === 0; attempt++) {

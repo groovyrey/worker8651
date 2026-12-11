@@ -4,6 +4,7 @@ export const ALLOWED_ORIGINS = [
   'https://www.lccianhub.me',
   'https://tools.lccianhub.me',
   'https://tools.groovyrey.tech',
+  'https://criteria-crank-gentile.ngrok-free.dev',
 ];
 export const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?$/;
 export const PRIVATE_ORIGIN = /^https?:\/\/(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$/;
@@ -21,6 +22,8 @@ export const RATE_LIMITS: Record<string, [number, number]> = {
   'pdf-upload:POST': [10, 60],    // 10 upload sign or complete calls per minute
   'pdf-upload:PUT': [10, 60],     // 10 direct uploads per minute
   'quiz:POST': [10, 60],          // 10 quiz generations per minute
+  'stats:GET': [60, 60],          // 60 stats reads per minute
+  'stats:POST': [30, 60],         // 30 stats writes per minute
   'quiz-evaluate:POST': [30, 60], // 30 explanation evaluations per minute
   'community:GET': [60, 60],      // 60 community reads per minute
   'community:POST': [5, 60],      // 5 community posts per minute
