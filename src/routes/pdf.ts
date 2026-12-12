@@ -15,11 +15,30 @@ const DEFAULT_OPENROUTER_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
 const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROVIDER_TIMEOUT_MS = 60_000;
 const MAX_IMAGE_CHARS = 6 * 1024 * 1024;
-const PROMPT = [
+const MAX_PAGE_TEXT = 30000;
+const OCR_PROMPT = [
   'Transcribe every visible text from this document page image, exactly as written.',
   'Preserve reading order and line breaks. Do not add commentary, corrections or summaries.',
   'If the page contains no text, return an empty string.',
 ].join(' ');
+const OCR_SYSTEM =
+  'You are an OCR engine. Output only the raw transcription of the page, preserving line breaks. Never include reasoning, commentary, summaries, or markdown fences. If there is no text, output nothing.';
+const PAGE_SYSTEM =
+  'You analyze document pages. Output only the page content: the text plus short bracketed notes for visuals. Never include reasoning, commentary, summaries, or markdown fences.';
+
+function pagePrompt(pageText: string): string {
+  return [
+    'This document page mixes text and visual elements.',
+    'The text layer extracted from the page is included below.',
+    'Return the complete page content in reading order: keep the extracted text (fix only obvious OCR gaps),',
+    'and describe every figure, diagram, chart, table or image that the text alone does not convey',
+    'as a short bracketed note like [Figure: ...].',
+    'Do not summarize, judge, or add outside knowledge.',
+    '',
+    'Extracted text:',
+    pageText,
+  ].join('\n');
+}
 
 const IMAGE_DATA_URL = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/;
 const GARBAGE_CHARS = /[\uFFFD\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
@@ -28,13 +47,14 @@ async function callGemini(
   apiKey: string,
   modelName: string,
   mimeType: string,
-  data: string
+  data: string,
+  prompt: string,
+  systemInstruction: string
 ): Promise<string | null> {
   const genAI = new GoogleGenerativeAI(apiKey);
   const model = genAI.getGenerativeModel({
     model: modelName,
-    systemInstruction:
-      'You are an OCR engine. Output only the raw transcription of the page, preserving line breaks. Never include reasoning, commentary, summaries, or markdown fences. If there is no text, output nothing.',
+    systemInstruction,
     generationConfig: { temperature: 0.1, maxOutputTokens: 4096 },
   });
 
@@ -42,7 +62,7 @@ async function callGemini(
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
     try {
       const result = await model.generateContent([
-        PROMPT,
+        prompt,
         { inlineData: { mimeType, data } },
       ]);
       return result.response.text().trim();
@@ -77,7 +97,8 @@ function extractChatContent(parsed: unknown): string | null {
 async function callOpenRouter(
   apiKey: string | undefined,
   modelName: string,
-  imageDataUrl: string
+  imageDataUrl: string,
+  prompt: string
 ): Promise<string | null> {
   if (!apiKey) {
     console.error('[pdf] openrouter skipped: OPENROUTER_API_KEY is not configured');
@@ -104,7 +125,7 @@ async function callOpenRouter(
             {
               role: 'user',
               content: [
-                { type: 'text', text: PROMPT },
+                { type: 'text', text: prompt },
                 { type: 'image_url', image_url: { url: imageDataUrl } },
               ],
             },
@@ -178,6 +199,14 @@ export const pdfRoute: Route = async (request, env) => {
     return error('Image too large', 413);
   }
 
+  const pageText =
+    typeof payload.text === 'string'
+      ? payload.text.trim().slice(0, MAX_PAGE_TEXT)
+      : '';
+  const hasTextLayer = pageText.length > 0;
+  const prompt = hasTextLayer ? pagePrompt(pageText) : OCR_PROMPT;
+  const systemInstruction = hasTextLayer ? PAGE_SYSTEM : OCR_SYSTEM;
+
   const rawPage = payload.pageNumber;
   const pageNumber = typeof rawPage === 'number' && Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
   const rawDoc = typeof payload.documentId === 'string' ? payload.documentId : '';
@@ -204,9 +233,9 @@ export const pdfRoute: Route = async (request, env) => {
 
   const [geminiText, openRouterText] = await Promise.all([
     env.GEMINI_API_KEY
-      ? callGemini(env.GEMINI_API_KEY, modelName, mimeType, data)
+      ? callGemini(env.GEMINI_API_KEY, modelName, mimeType, data, prompt, systemInstruction)
       : Promise.resolve(null),
-    callOpenRouter(env.OPENROUTER_API_KEY, openRouterModelName, image),
+    callOpenRouter(env.OPENROUTER_API_KEY, openRouterModelName, image, prompt),
   ]);
 
   if (geminiText === null && openRouterText === null) {

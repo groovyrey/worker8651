@@ -596,7 +596,7 @@ export const quizRoute: Route = async (request, env) => {
       : '- Use only facts stated in the text. Do not add outside knowledge.',
     '- Question text and expected answers may use simple Markdown: **bold**, *italic*, `inline code`, and short lists. Options must stay plain text.',
     highlightKeywords
-      ? '- Wrap the most important keywords in **double asterisks** in the question text only (not in the options) so the interface can highlight them.'
+      ? '- Wrap the most important keywords in **double asterisks** in the question text, and in the scenario of situational questions, but never in the options, so the interface can highlight them.'
       : '- Do not use bold for emphasis.',
     '- Never give hints or highlights on the answers: no bold, italics or markdown in the options, no "all of the above" tricks, and keep every option similar in length and tone so the correct one is not obvious.',
     '- Multiple-choice questions need 4 options with exactly one correct answer.',
