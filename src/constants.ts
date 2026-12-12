@@ -24,6 +24,9 @@ export const RATE_LIMITS: Record<string, [number, number]> = {
   'quiz:POST': [10, 60],          // 10 quiz generations per minute
   'stats:GET': [60, 60],          // 60 stats reads per minute
   'stats:POST': [30, 60],         // 30 stats writes per minute
+  'saved:GET': [60, 60],          // 60 saved-file reads per minute
+  'saved:POST': [10, 60],         // 10 saved-file writes per minute
+  'saved:DELETE': [20, 60],       // 20 saved-file deletes per minute
   'quiz-evaluate:POST': [30, 60], // 30 explanation evaluations per minute
   'community:GET': [60, 60],      // 60 community reads per minute
   'community:POST': [5, 60],      // 5 community posts per minute

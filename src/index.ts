@@ -36,6 +36,7 @@ import { pdfUploadRoute } from './routes/pdfUpload';
 import { quizRoute } from './routes/quiz';
 import { quizSessionsRoute } from './routes/quizSessions';
 import { usersRoute } from './routes/users';
+import { savedDocumentsRoute } from './routes/savedDocuments';
 import { evaluateExplanationRoute } from './routes/evaluateExplanation';
 
 const routes: Route[] = [
@@ -54,6 +55,7 @@ const routes: Route[] = [
   quizRoute,
   quizSessionsRoute,
   usersRoute,
+  savedDocumentsRoute,
   evaluateExplanationRoute,
 ];
 
