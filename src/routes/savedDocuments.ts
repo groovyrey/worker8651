@@ -66,7 +66,7 @@ export const savedDocumentsRoute: Route = async (request, env) => {
 
   const method = request.method;
   if (isCollection && method !== 'GET' && method !== 'POST') return null;
-  if (!isCollection && method !== 'GET' && method !== 'DELETE') return null;
+  if (!isCollection && method !== 'GET' && method !== 'DELETE' && method !== 'PATCH') return null;
 
   if (!env.TOOLS_API_SECRET) {
     return error('Saved files are not configured', 503);
@@ -147,6 +147,42 @@ export const savedDocumentsRoute: Route = async (request, env) => {
       env.DB.prepare('DELETE FROM saved_document_pages WHERE document_id = ?').bind(id),
       env.DB.prepare('DELETE FROM saved_documents WHERE id = ? AND user_id = ?').bind(id, userId),
     ]);
+    return json({ ok: true });
+  }
+
+  if (method === 'PATCH') {
+    if (row.user_id !== userId) return error('Not found', 404);
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error('Request body must be valid JSON', 400);
+    }
+    const payload = (body ?? {}) as Record<string, unknown>;
+    const updates: string[] = [];
+    const values: unknown[] = [];
+
+    if (payload.displayName !== undefined) {
+      const displayName = boundedText(payload.displayName, MAX_NAME);
+      if (!displayName) return error(`Field 'displayName' cannot be empty`, 400);
+      updates.push('display_name = ?');
+      values.push(displayName);
+    }
+    if (payload.description !== undefined) {
+      updates.push('description = ?');
+      values.push(boundedText(payload.description, MAX_DESCRIPTION) || null);
+    }
+    if (payload.visibility !== undefined) {
+      updates.push('visibility = ?');
+      values.push(payload.visibility === 'public' ? 'public' : 'private');
+    }
+    if (updates.length === 0) return error('No fields to update', 400);
+
+    await env.DB.prepare(
+      `UPDATE saved_documents SET ${updates.join(', ')} WHERE id = ? AND user_id = ?`
+    )
+      .bind(...values, id, userId)
+      .run();
     return json({ ok: true });
   }
 
