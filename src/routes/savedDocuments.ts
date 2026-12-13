@@ -72,14 +72,26 @@ export const savedDocumentsRoute: Route = async (request, env) => {
     return error('Saved files are not configured', 503);
   }
 
-  const userId = await verifyToolsUser(request, env.TOOLS_API_SECRET);
-  if (!userId) {
-    return error('Unauthorized', 401);
-  }
-
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   if (!(await checkRateLimit(env.DB, ip, `saved:${method}`))) {
     return error('Rate limit exceeded', 429);
+  }
+
+  const userId = await verifyToolsUser(request, env.TOOLS_API_SECRET);
+  if (!userId) {
+    // A public file's basic info can be shown to signed-out visitors so the
+    // sign-in card can name it. Contents stay behind the sign-in wall.
+    if (!isCollection && method === 'GET') {
+      const row = await env.DB.prepare(
+        `SELECT ${SUMMARY_COLUMNS} ${SUMMARY_JOIN} WHERE d.id = ?`
+      )
+        .bind(id)
+        .first<SavedRow>();
+      if (row && row.visibility === 'public') {
+        return json({ document: toSummary(row, ''), texts: [] });
+      }
+    }
+    return error('Unauthorized', 401);
   }
 
   if (isCollection && method === 'GET') {
@@ -137,8 +149,11 @@ export const savedDocumentsRoute: Route = async (request, env) => {
     .bind(id)
     .first<SavedRow>();
 
-  if (!row || (row.user_id !== userId && row.visibility !== 'public')) {
+  if (!row) {
     return error('Not found', 404);
+  }
+  if (row.user_id !== userId && row.visibility !== 'public') {
+    return error('This file is private', 403);
   }
 
   if (method === 'DELETE') {
