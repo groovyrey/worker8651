@@ -79,8 +79,8 @@ export const savedDocumentsRoute: Route = async (request, env) => {
 
   const userId = await verifyToolsUser(request, env.TOOLS_API_SECRET);
   if (!userId) {
-    // A public file's basic info can be shown to signed-out visitors so the
-    // sign-in card can name it. Contents stay behind the sign-in wall.
+    // Public files can be read without an account, which also lets signed-out
+    // visitors retake them.
     if (!isCollection && method === 'GET') {
       const row = await env.DB.prepare(
         `SELECT ${SUMMARY_COLUMNS} ${SUMMARY_JOIN} WHERE d.id = ?`
@@ -88,7 +88,10 @@ export const savedDocumentsRoute: Route = async (request, env) => {
         .bind(id)
         .first<SavedRow>();
       if (row && row.visibility === 'public') {
-        return json({ document: toSummary(row, ''), texts: [] });
+        return json({
+          document: toSummary(row, ''),
+          texts: await savedPageTexts(env.DB, id),
+        });
       }
     }
     return error('Unauthorized', 401);
@@ -212,3 +215,13 @@ export const savedDocumentsRoute: Route = async (request, env) => {
     texts: (pages.results ?? []).map((page) => page.text),
   });
 };
+
+async function savedPageTexts(db: D1Database, id: string): Promise<string[]> {
+  const pages = await db
+    .prepare(
+      'SELECT page_number, text FROM saved_document_pages WHERE document_id = ? ORDER BY page_number'
+    )
+    .bind(id)
+    .all<{ page_number: number; text: string }>();
+  return (pages.results ?? []).map((page) => page.text);
+}
