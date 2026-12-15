@@ -42,6 +42,7 @@ interface SessionRow {
   types: string;
   score: number | null;
   by_type: string | null;
+  by_skill: string | null;
   created_at: string;
 }
 
@@ -66,7 +67,7 @@ export const quizSessionsRoute: Route = async (request, env) => {
 
   if (request.method === 'GET') {
     const rows = await env.DB.prepare(
-      `SELECT session_id, pages, questions, types, score, by_type, created_at
+      `SELECT session_id, pages, questions, types, score, by_type, by_skill, created_at
        FROM quiz_sessions WHERE user_id = ?
        ORDER BY id DESC LIMIT ?`
     )
@@ -82,6 +83,9 @@ export const quizSessionsRoute: Route = async (request, env) => {
       score: row.score ?? undefined,
       byType: row.by_type
         ? safeParse<Record<string, { correct: number; total: number }>>(row.by_type, {})
+        : undefined,
+      bySkill: row.by_skill
+        ? safeParse<Record<string, { correct: number; total: number }>>(row.by_skill, {})
         : undefined,
     }));
     return json({ sessions });
@@ -126,13 +130,14 @@ export const quizSessionsRoute: Route = async (request, env) => {
     if (!sessionId) return error(`Field 'id' is required`, 400);
     const score = count(payload.score, MAX_QUESTIONS);
     const breakdown = byType(payload.byType);
+    const skillBreakdown = byType(payload.bySkill);
 
     const result = await env.DB.prepare(
       `UPDATE quiz_sessions
-       SET score = ?, by_type = ?, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       SET score = ?, by_type = ?, by_skill = ?, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        WHERE session_id = ? AND user_id = ?`
     )
-      .bind(score, JSON.stringify(breakdown), sessionId, userId)
+      .bind(score, JSON.stringify(breakdown), JSON.stringify(skillBreakdown), sessionId, userId)
       .run();
 
     if ((result.meta?.changes ?? 0) === 0) {

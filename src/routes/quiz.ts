@@ -21,9 +21,21 @@ const MAX_QUESTIONS = 20;
 const DEFAULT_QUESTIONS = 10;
 const MAX_ATTEMPTS = 3;
 
-type QuestionType = 'multiple-choice' | 'true-false' | 'situational' | 'multiple-selection' | 'identification' | 'enumeration' | 'explanation';
+type QuestionType = 'multiple-choice' | 'true-false' | 'situational' | 'multiple-selection' | 'identification' | 'enumeration-ordered' | 'enumeration-unordered' | 'explanation';
 
-const QUESTION_TYPES: QuestionType[] = ['multiple-choice', 'true-false', 'situational', 'multiple-selection', 'identification', 'enumeration', 'explanation'];
+type SkillFocus = 'memorization' | 'understanding' | 'applying' | 'analyzing' | 'evaluating';
+
+const SKILL_FOCUS: SkillFocus[] = ['memorization', 'understanding', 'applying', 'analyzing', 'evaluating'];
+
+const SKILL_LABELS: Record<SkillFocus, string> = {
+  memorization: 'memorization (recall facts, terms, and definitions)',
+  understanding: 'understanding (explain and interpret ideas)',
+  applying: 'applying (use knowledge in a new situation)',
+  analyzing: 'analyzing (compare, differentiate, break material down)',
+  evaluating: 'evaluating (judge, justify, critique)',
+};
+
+const QUESTION_TYPES: QuestionType[] = ['multiple-choice', 'true-false', 'situational', 'multiple-selection', 'identification', 'enumeration-ordered', 'enumeration-unordered', 'explanation'];
 
 const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   'multiple-choice': 'multiple-choice',
@@ -31,7 +43,8 @@ const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   situational: 'situational',
   'multiple-selection': 'multiple-selection (select all that apply)',
   identification: 'identification (short answer)',
-  enumeration: 'enumeration (list every requested item)',
+  'enumeration-ordered': 'enumeration (ordered: the sequence matters)',
+  'enumeration-unordered': 'enumeration (unordered: any order is accepted)',
   explanation: 'explanation',
 };
 
@@ -42,6 +55,7 @@ interface SingleAnswerQuestion {
   answer: number;
   rationale?: string;
   page?: number;
+  skill?: SkillFocus;
 }
 
 interface SituationalQuestion {
@@ -52,6 +66,7 @@ interface SituationalQuestion {
   answer: number;
   rationale?: string;
   page?: number;
+  skill?: SkillFocus;
 }
 
 interface MultipleSelectionQuestion {
@@ -61,6 +76,7 @@ interface MultipleSelectionQuestion {
   answers: number[];
   rationale?: string;
   page?: number;
+  skill?: SkillFocus;
 }
 
 interface ExplanationQuestion {
@@ -68,6 +84,7 @@ interface ExplanationQuestion {
   question: string;
   expectedAnswer: string;
   page?: number;
+  skill?: SkillFocus;
 }
 
 interface IdentificationQuestion {
@@ -75,13 +92,15 @@ interface IdentificationQuestion {
   question: string;
   expectedAnswer: string;
   page?: number;
+  skill?: SkillFocus;
 }
 
 interface EnumerationQuestion {
-  type: 'enumeration';
+  type: 'enumeration-ordered' | 'enumeration-unordered';
   question: string;
   expectedAnswer: string;
   page?: number;
+  skill?: SkillFocus;
 }
 
 type QuizQuestion =
@@ -118,10 +137,47 @@ function normalizeQuestionType(value: unknown): QuestionType | null {
     identification: 'identification',
     identify: 'identification',
     'short-answer': 'identification',
-    enumeration: 'enumeration',
-    enumerate: 'enumeration',
-    listing: 'enumeration',
-    'list-all': 'enumeration',
+    enumeration: 'enumeration-unordered',
+    enumerate: 'enumeration-unordered',
+    listing: 'enumeration-unordered',
+    'list-all': 'enumeration-unordered',
+    'enumeration-unordered': 'enumeration-unordered',
+    'unordered-enumeration': 'enumeration-unordered',
+    'enumeration-ordered': 'enumeration-ordered',
+    'ordered-enumeration': 'enumeration-ordered',
+    sequence: 'enumeration-ordered',
+    'ordered-list': 'enumeration-ordered',
+    steps: 'enumeration-ordered',
+  };
+  return aliases[key] ?? null;
+}
+
+function normalizeSkill(value: unknown): SkillFocus | null {
+  if (typeof value !== 'string') return null;
+  const key = value.trim().toLowerCase().replace(/_/g, '-').replace(/\s+/g, '-');
+  const aliases: Record<string, SkillFocus> = {
+    memorization: 'memorization',
+    memory: 'memorization',
+    remember: 'memorization',
+    remembering: 'memorization',
+    recall: 'memorization',
+    knowledge: 'memorization',
+    understanding: 'understanding',
+    comprehension: 'understanding',
+    understand: 'understanding',
+    explain: 'understanding',
+    applying: 'applying',
+    application: 'applying',
+    apply: 'applying',
+    analyzing: 'analyzing',
+    analysis: 'analyzing',
+    analyse: 'analyzing',
+    analyze: 'analyzing',
+    evaluating: 'evaluating',
+    evaluation: 'evaluating',
+    evaluate: 'evaluating',
+    judge: 'evaluating',
+    critique: 'evaluating',
   };
   return aliases[key] ?? null;
 }
@@ -242,7 +298,7 @@ function inferQuestionType(entry: Record<string, unknown>, options: string[]): Q
       Array.isArray(entry.items) ||
       (Array.isArray(entry.answer) && entry.answer.some((value) => typeof value === 'string'))
     ) {
-      return 'enumeration';
+      return 'enumeration-unordered';
     }
     if (firstText(entry.term, entry.identified)) return 'identification';
     if (firstText(entry.expectedAnswer, entry.referenceAnswer, entry.keyPoints, entry.answer)) {
@@ -310,7 +366,8 @@ function parseQuestions(
   raw: string,
   wanted: number,
   selectedTypes: QuestionType[],
-  pageCount: number
+  pageCount: number,
+  skillFocus: SkillFocus | 'mix'
 ): QuizQuestion[] {
   const parsed = parseJsonObject(raw);
   const candidate = parsed as { questions?: unknown } | unknown[] | null;
@@ -329,8 +386,15 @@ function parseQuestions(
     if (!question && type !== 'situational') continue;
     const rationale = firstText(entry.rationale, entry.why, entry.reasoning);
     const page = pageReference(entry.page ?? entry.sourcePage ?? entry.pageNumber, pageCount);
+    const skill = normalizeSkill(entry.skill ?? entry.skillFocus ?? entry.bloom ?? entry.cognitiveLevel);
+    const before = valid.length;
 
-    if (type === 'explanation' || type === 'identification' || type === 'enumeration') {
+    if (
+      type === 'explanation' ||
+      type === 'identification' ||
+      type === 'enumeration-ordered' ||
+      type === 'enumeration-unordered'
+    ) {
       const expectedAnswer = firstText(
         entry.expectedAnswer,
         entry.referenceAnswer,
@@ -389,6 +453,12 @@ function parseQuestions(
       });
     }
 
+    if (valid.length > before) {
+      const added = valid[valid.length - 1];
+      const resolved = skillFocus === 'mix' ? skill : skillFocus;
+      if (resolved) added.skill = resolved;
+    }
+
     if (valid.length === wanted) break;
   }
   return valid;
@@ -413,30 +483,30 @@ function shuffle<T>(items: T[]): T[] {
 
 function randomizeQuestions(questions: QuizQuestion[]): QuizQuestion[] {
   return shuffle(questions).map((question) => {
-    if (
-      question.type === 'explanation' ||
-      question.type === 'identification' ||
-      question.type === 'enumeration' ||
-      question.type === 'true-false'
-    )
-      return question;
-    const order = shuffle(question.options.map((_, index) => index));
-    const options = order.map((index) => question.options[index]);
-    if (question.type === 'multiple-selection') {
-      return {
-        ...question,
-        options,
-        answers: question.answers
-          .map((answer) => order.indexOf(answer))
-          .filter((answer) => answer >= 0)
-          .sort((a, b) => a - b),
-      };
+    switch (question.type) {
+      case 'multiple-choice':
+      case 'situational': {
+        const order = shuffle(question.options.map((_, index) => index));
+        return {
+          ...question,
+          options: order.map((index) => question.options[index]),
+          answer: order.indexOf(question.answer),
+        };
+      }
+      case 'multiple-selection': {
+        const order = shuffle(question.options.map((_, index) => index));
+        return {
+          ...question,
+          options: order.map((index) => question.options[index]),
+          answers: question.answers
+            .map((answer) => order.indexOf(answer))
+            .filter((answer) => answer >= 0)
+            .sort((a, b) => a - b),
+        };
+      }
+      default:
+        return question;
     }
-    return {
-      ...question,
-      options,
-      answer: order.indexOf(question.answer),
-    };
   });
 }
 
@@ -505,8 +575,11 @@ export const quizRoute: Route = async (request, env) => {
   }
   const questionCount = typeof rawCount === 'number' ? rawCount : DEFAULT_QUESTIONS;
 
+  const autoTypes = payload.autoTypes === true;
   let selectedTypes: QuestionType[] = ['multiple-choice'];
-  if (payload.types !== undefined) {
+  if (autoTypes) {
+    selectedTypes = [...QUESTION_TYPES];
+  } else if (payload.types !== undefined) {
     if (!Array.isArray(payload.types) || payload.types.length === 0) {
       return error(`Field 'types' must select at least one question type`, 400);
     }
@@ -527,6 +600,7 @@ export const quizRoute: Route = async (request, env) => {
   }
   const difficulty =
     typeof rawDifficulty === 'string' ? rawDifficulty.toLowerCase() : 'medium';
+  const skillFocus: SkillFocus | 'mix' = normalizeSkill(payload.skillFocus) ?? 'mix';
   const allowOutsideContent = payload.allowOutsideContent === true;
   const highlightKeywords = payload.highlightKeywords === true;
   const instructions =
@@ -535,6 +609,13 @@ export const quizRoute: Route = async (request, env) => {
       : '';
 
   const distribution = distributeQuestions(questionCount, selectedTypes);
+  const typeInstructions = autoTypes
+    ? [
+        `- Choose the most appropriate question types for this document from: ${QUESTION_TYPES.map((type) => QUESTION_TYPE_LABELS[type]).join(', ')}.`,
+        '- Match each type to what the content supports, for example definitions for identification, processes for ordered enumeration, comparisons for multiple choice, and applied decisions for situational.',
+        '- Use a variety of types when the document covers different kinds of material.',
+      ]
+    : distribution.map((entry) => `- Create exactly ${entry.count} ${QUESTION_TYPE_LABELS[entry.type]} question(s).`);
   const modelName = env.GEMINI_QUIZ_MODEL || DEFAULT_MODEL;
   const genAI = new GoogleGenerativeAI(env.GEMINI_API_KEY);
   const generationConfig = { temperature: 0.4, maxOutputTokens: 16384 };
@@ -563,8 +644,11 @@ export const quizRoute: Route = async (request, env) => {
   if (selectedTypes.includes('identification')) {
     shapeExamples.push('{"type":"identification","question":"Identify the term described: ...","expectedAnswer":"...","page":1}');
   }
-  if (selectedTypes.includes('enumeration')) {
-    shapeExamples.push('{"type":"enumeration","question":"List all ... mentioned in the text.","expectedAnswer":"first item; second item; third item","page":1}');
+  if (selectedTypes.includes('enumeration-ordered')) {
+    shapeExamples.push('{"type":"enumeration-ordered","question":"List, in order, the steps ...","expectedAnswer":"first step; second step; third step","page":1}');
+  }
+  if (selectedTypes.includes('enumeration-unordered')) {
+    shapeExamples.push('{"type":"enumeration-unordered","question":"List all ... mentioned in the text.","expectedAnswer":"first item; second item; third item","page":1}');
   }
   if (selectedTypes.includes('explanation')) {
     shapeExamples.push('{"type":"explanation","question":"...","expectedAnswer":"...","page":1}');
@@ -574,7 +658,7 @@ export const quizRoute: Route = async (request, env) => {
     'You write quizzes from document text. Respond with JSON only, no commentary.',
     '',
     `Create exactly ${questionCount} questions in total from the document text below.`,
-    ...distribution.map((entry) => `- Create exactly ${entry.count} ${QUESTION_TYPE_LABELS[entry.type]} question(s).`),
+    ...typeInstructions,
     'Rules:',
     '- Every question must be answerable from the text alone.',
     '- Cover different parts of the text and vary the difficulty.',
@@ -591,6 +675,9 @@ export const quizRoute: Route = async (request, env) => {
     difficulty === 'mixed'
       ? '- Mix the difficulties: some easy, some medium, and some hard questions across the set.'
       : '',
+    skillFocus === 'mix'
+      ? '- Vary the cognitive demand across all levels: memorization, understanding, applying, analyzing, and evaluating. Set "skill" on every question to the level it actually targets.'
+      : `- Every question must target the ${SKILL_LABELS[skillFocus]} level. Set "skill" to "${skillFocus}" on every question.`,
     allowOutsideContent
       ? '- You may include questions that connect the text to closely related outside knowledge, as long as each question is clearly connected to the document.'
       : '- Use only facts stated in the text. Do not add outside knowledge.',
@@ -605,7 +692,7 @@ export const quizRoute: Route = async (request, env) => {
     '- Multiple-selection questions ask to select all that apply, have 5 options, and at least two correct answers listed in the answers array.',
     '- Explanation questions ask the student to explain something in their own words, and expectedAnswer is the concise correct answer or key points.',
     '- Identification questions describe a term, person, or concept and expect a single short term as expectedAnswer.',
-    '- Enumeration questions ask the student to list items, and expectedAnswer must contain every required item separated by semicolons.',
+    '- Enumeration questions ask the student to list items, and expectedAnswer must contain every required item separated by semicolons. Ordered enumeration requires the exact sequence (steps, stages, chronology) and its expectedAnswer must be in that order; unordered enumeration accepts any order and must say so in the question.',
     ...(instructions
       ? [
           '',
@@ -662,7 +749,7 @@ export const quizRoute: Route = async (request, env) => {
             : `${prompt}\n\nYour previous reply could not be parsed. Reply with the JSON object only, no prose and no code fences.`
         );
         const raw = result.response.text();
-        questions = parseQuestions(raw, questionCount, selectedTypes, pageCount);
+        questions = parseQuestions(raw, questionCount, selectedTypes, pageCount, skillFocus);
         if (questions.length > 0) {
           usedModel = candidate;
         } else {
