@@ -48,6 +48,22 @@ const FALLBACK_SKILL: Record<QuestionType, SkillFocus> = {
   explanation: 'understanding',
 };
 
+// What each difficulty must actually change, beyond a label.
+const DIFFICULTY_CRITERIA: Record<string, string[]> = {
+  easy: [
+    '- Easy: the answer is stated directly in one sentence of the text, and the question reuses the source terms.',
+    '- Easy: distractors are clearly wrong to anyone who read the passage, and no inference or multi-step reasoning is needed.',
+  ],
+  medium: [
+    '- Medium: the answer requires connecting two or more sentences or paraphrasing the text instead of matching a phrase.',
+    '- Medium: distractors are plausible and use related terms, and some questions need one inference step, such as applying a definition to an example.',
+  ],
+  hard: [
+    '- Hard: the answer requires synthesizing across sections or pages, comparing competing ideas, or following a multi-step chain.',
+    '- Hard: avoid the source wording, make distractors near-misses drawn from related concepts, and ensure elimination alone cannot reveal the answer.',
+  ],
+};
+
 const QUESTION_TYPES: QuestionType[] = ['multiple-choice', 'true-false', 'situational', 'multiple-selection', 'identification', 'enumeration-ordered', 'enumeration-unordered', 'explanation'];
 
 const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
@@ -630,7 +646,10 @@ export const quizRoute: Route = async (request, env) => {
         '- Match each type to what the content supports, for example definitions for identification, processes for ordered enumeration, comparisons for multiple choice, and applied decisions for situational.',
         '- Use a variety of types when the document covers different kinds of material.',
       ]
-    : distribution.map((entry) => `- Create exactly ${entry.count} ${QUESTION_TYPE_LABELS[entry.type]} question(s).`);
+    : [
+        `- Prefer these question types, roughly in this proportion: ${distribution.map((entry) => `${QUESTION_TYPE_LABELS[entry.type]} (${entry.count})`).join(', ')}.`,
+        '- Adapt to the content: if a preferred type does not fit the document (for example there is nothing to enumerate), skip it and give its questions to another preferred type instead. Never force a type the content cannot support.',
+      ];
   const modelName = env.GEMINI_QUIZ_MODEL || DEFAULT_MODEL;
   const genAI = new GoogleGenerativeAI(env.GEMINI_API_KEY);
   const generationConfig = { temperature: 0.4, maxOutputTokens: 16384 };
@@ -687,9 +706,10 @@ export const quizRoute: Route = async (request, env) => {
       ? '- Set "page" on every question to the page number where the answer is found, using the marker number.'
       : '',
     `- Target difficulty: ${difficulty}.`,
+    ...(DIFFICULTY_CRITERIA[difficulty] ?? []),
     difficulty === 'mixed'
-      ? '- Mix the difficulties: some easy, some medium, and some hard questions across the set.'
-      : '',
+      ? '- Mix the difficulties: about a third easy, a third medium, and a third hard, with at least one of each, and apply the same criteria as the single levels.'
+      : '- Apply the difficulty consistently to every question type and still keep every answer verifiable from the text.',
     skillFocus === 'mix'
       ? '- Vary the cognitive demand across all levels: memorization, understanding, applying, analyzing, and evaluating. Set "skill" on every question to the level it actually targets.'
       : `- Every question must target the ${SKILL_LABELS[skillFocus]} level. Set "skill" to "${skillFocus}" on every question.`,
@@ -707,7 +727,7 @@ export const quizRoute: Route = async (request, env) => {
     '- Multiple-selection questions ask to select all that apply, have 5 options, and at least two correct answers listed in the answers array.',
     '- Explanation questions ask the student to explain something in their own words, and expectedAnswer is the concise correct answer or key points.',
     '- Identification questions describe a term, person, or concept and expect a single short term as expectedAnswer.',
-    '- Enumeration questions ask the student to list items, and expectedAnswer must contain every required item separated by semicolons. Ordered enumeration requires the exact sequence (steps, stages, chronology) and its expectedAnswer must be in that order; unordered enumeration accepts any order and must say so in the question.',
+    '- Enumeration questions ask the student to list items, and expectedAnswer must contain every required item separated by semicolons. Ordered enumeration requires the exact sequence (steps, stages, chronology) and its expectedAnswer must be in that order; unordered enumeration accepts any order and must say so in the question. Ask for at most 20 items and never list more than 20 in expectedAnswer.',
     ...(instructions
       ? [
           '',
@@ -764,7 +784,7 @@ export const quizRoute: Route = async (request, env) => {
             : `${prompt}\n\nYour previous reply could not be parsed. Reply with the JSON object only, no prose and no code fences.`
         );
         const raw = result.response.text();
-        questions = parseQuestions(raw, questionCount, selectedTypes, pageCount, skillFocus);
+        questions = parseQuestions(raw, questionCount, QUESTION_TYPES, pageCount, skillFocus);
         if (questions.length > 0) {
           usedModel = candidate;
         } else {
