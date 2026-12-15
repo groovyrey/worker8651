@@ -35,6 +35,19 @@ const SKILL_LABELS: Record<SkillFocus, string> = {
   evaluating: 'evaluating (judge, justify, critique)',
 };
 
+// Used when the model omits "skill" in mix mode, so every question still has
+// a skill the interface can show.
+const FALLBACK_SKILL: Record<QuestionType, SkillFocus> = {
+  'multiple-choice': 'understanding',
+  'true-false': 'understanding',
+  situational: 'applying',
+  'multiple-selection': 'analyzing',
+  identification: 'memorization',
+  'enumeration-ordered': 'memorization',
+  'enumeration-unordered': 'memorization',
+  explanation: 'understanding',
+};
+
 const QUESTION_TYPES: QuestionType[] = ['multiple-choice', 'true-false', 'situational', 'multiple-selection', 'identification', 'enumeration-ordered', 'enumeration-unordered', 'explanation'];
 
 const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
@@ -455,8 +468,10 @@ function parseQuestions(
 
     if (valid.length > before) {
       const added = valid[valid.length - 1];
-      const resolved = skillFocus === 'mix' ? skill : skillFocus;
-      if (resolved) added.skill = resolved;
+      added.skill =
+        skillFocus === 'mix'
+          ? (skill ?? FALLBACK_SKILL[added.type])
+          : skillFocus;
     }
 
     if (valid.length === wanted) break;
