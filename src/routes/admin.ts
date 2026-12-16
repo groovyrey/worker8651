@@ -19,7 +19,7 @@ export const adminRoute: Route = async (request, env) => {
 
   const list = await rows(
     env.DB,
-    'SELECT id, name, text, ip, photo, created_at FROM groovyrey_comments ORDER BY created_at DESC, id DESC',
+    'SELECT id, name, text, ip, country, created_at FROM groovyrey_comments ORDER BY created_at DESC, id DESC',
   );
   return json({ count: list.length, comments: list });
 };

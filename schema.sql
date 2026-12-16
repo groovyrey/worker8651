@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS groovyrey_comments (
   name TEXT NOT NULL DEFAULT 'Anonymous',
   text TEXT NOT NULL,
   ip TEXT NOT NULL DEFAULT 'unknown',
+  country TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_comments_created ON groovyrey_comments (created_at DESC);
@@ -26,6 +27,7 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   window_start INTEGER NOT NULL,
   PRIMARY KEY (ip, key)
 );
+
 CREATE TABLE IF NOT EXISTS community_posts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   author_id TEXT NOT NULL,
